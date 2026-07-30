@@ -6,6 +6,7 @@ Web app statica e locale per il ciclo mensile di budgeting.
 
 - nessun account, backend o database;
 - dati finanziari conservati soltanto in `sessionStorage`;
+- piano, entrate e gestione delle spese riuniti nella stessa vista mensile;
 - importi interni espressi in centesimi interi;
 - esportazione Excel per la consultazione;
 - backup JSON versionato per riprendere una sessione;
