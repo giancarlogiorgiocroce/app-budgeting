@@ -37,7 +37,7 @@ import type {
   PatrimonyItem,
 } from "./types";
 
-type View = "MONTH" | "PLAN" | "PATRIMONY" | "DATA";
+type View = "MONTH" | "PATRIMONY" | "DATA";
 type ModalState =
   | { kind: "NEW_MONTH" }
   | { kind: "INCOME"; income?: ExpectedIncome }
@@ -47,12 +47,11 @@ type ModalState =
   | { kind: "PATRIMONY_ADJUST"; side: "OWNED" | "DEBT"; item: PatrimonyItem };
 
 const AREAS: MacroArea[] = ["DONATION", "ESSENTIALS", "FUN", "FUTURE"];
-const PLAN_AREAS: Exclude<MacroArea, "DONATION">[] = [
+const EDITABLE_AREAS: Exclude<MacroArea, "DONATION">[] = [
   "ESSENTIALS",
   "FUN",
   "FUTURE",
 ];
-
 function sessionSummary(state: AppState) {
   const months = state.months.length;
   const expenses = state.months.reduce(
@@ -323,8 +322,7 @@ function Header({
 }) {
   const { state, activeMonth, dispatch } = useBudgetStore();
   const titles: Record<View, { eyebrow: string; title: string }> = {
-    MONTH: { eyebrow: "VITA REALE", title: "Questo mese" },
-    PLAN: { eyebrow: "IL PIANO", title: "Dai un lavoro ai tuoi soldi" },
+    MONTH: { eyebrow: "PIANO + SPESE", title: "Tutto il mese, in una pagina" },
     PATRIMONY: { eyebrow: "PATRIMONIO", title: "Ciò che possiedi, meno ciò che devi" },
     DATA: { eyebrow: "I TUOI DATI", title: "Esporta prima di chiudere" },
   };
@@ -384,9 +382,8 @@ function Navigation({
 }) {
   const items: { view: View; label: string; mark: string }[] = [
     { view: "MONTH", label: "Mese", mark: "01" },
-    { view: "PLAN", label: "Piano", mark: "02" },
-    { view: "PATRIMONY", label: "Patrimonio", mark: "03" },
-    { view: "DATA", label: "Dati", mark: "04" },
+    { view: "PATRIMONY", label: "Patrimonio", mark: "02" },
+    { view: "DATA", label: "Dati", mark: "03" },
   ];
   return (
     <nav className="navigation" aria-label="Navigazione principale">
@@ -417,102 +414,111 @@ function Navigation({
   );
 }
 
-function MonthScreen({
-  onPlan,
-  onModal,
-}: {
-  onPlan: () => void;
-  onModal: (modal: ModalState) => void;
-}) {
-  const { activeMonth } = useBudgetStore();
+function MonthScreen({ onModal }: { onModal: (modal: ModalState) => void }) {
+  const { activeMonth, dispatch } = useBudgetStore();
   if (!activeMonth) return null;
 
   const income = incomeTotal(activeMonth);
   const planned = plannedTotal(activeMonth);
   const spent = spentTotal(activeMonth);
   const unassigned = unassignedTotal(activeMonth);
+  const donation = activeMonth.items.find(
+    (item) => item.systemKey === "DONATION",
+  );
+  const basisPoints =
+    donation?.plannedRule.kind === "PERCENTAGE"
+      ? donation.plannedRule.basisPoints
+      : 0;
   const recent = activeMonth.items
     .flatMap((item) =>
       item.expenses.map((expense) => ({ item, expense })),
     )
     .sort((a, b) => b.expense.occurredOn.localeCompare(a.expense.occurredOn))
-    .slice(0, 6);
+    .slice(0, 5);
 
   return (
-    <div className="screen-flow">
-      <section className={`month-hero ${unassigned < 0 ? "is-warning" : ""}`}>
-        <div>
+    <div className="screen-flow month-dashboard">
+      <section className={`month-command ${unassigned < 0 ? "is-warning" : ""}`}>
+        <div className="month-command__balance">
           <span>{monthLabel(activeMonth.yearMonth).toUpperCase()}</span>
           <strong>{formatMoney(unassigned)}</strong>
           <p>
             {unassigned >= 0
-              ? "ancora da assegnare nel piano"
+              ? "ancora da assegnare"
               : "oltre le entrate previste"}
           </p>
         </div>
-        <div className="hero-equation" aria-label="Riepilogo del mese">
-          <span>
-            <small>Entrate</small>
-            <b>{formatMoney(income, { compact: true })}</b>
-          </span>
-          <i>−</i>
-          <span>
-            <small>Pianificato</small>
-            <b>{formatMoney(planned, { compact: true })}</b>
-          </span>
-          <i>·</i>
-          <span>
-            <small>Speso</small>
-            <b>{formatMoney(spent, { compact: true })}</b>
-          </span>
+        <div className="month-command__metrics" aria-label="Riepilogo del mese">
+          <article>
+            <span>Entrate</span>
+            <strong>{formatMoney(income, { compact: true })}</strong>
+          </article>
+          <article>
+            <span>Pianificato</span>
+            <strong>{formatMoney(planned, { compact: true })}</strong>
+          </article>
+          <article>
+            <span>Speso</span>
+            <strong>{formatMoney(spent, { compact: true })}</strong>
+          </article>
         </div>
       </section>
 
-      {!activeMonth.items.length ? (
-        <EmptyState
-          title="Il mese è ancora una pagina bianca."
-          action={
-            <button className="text-button" type="button" onClick={onPlan}>
-              Costruisci il piano →
-            </button>
-          }
-        >
-          Inserisci le entrate e crea almeno una voce. Poi potrai registrare le
-          spese direttamente da qui.
-        </EmptyState>
-      ) : (
-        <div className="month-layout">
-          <section className="budget-groups">
-            <div className="section-heading">
-              <div>
-                <span className="eyebrow">BUDGET OPERATIVO</span>
-                <h2>Tocca una voce quando spendi.</h2>
-              </div>
-              <button className="text-button" type="button" onClick={onPlan}>
-                Modifica piano
-              </button>
+      <div className="month-workspace">
+        <main className="budget-editor">
+          <div className="section-heading month-section-heading">
+            <div>
+              <span className="eyebrow">PIANO OPERATIVO</span>
+              <h2>Decidi, modifica e registra.</h2>
             </div>
-            {AREAS.map((area) => {
-              const items = activeMonth.items.filter(
-                (item) => item.macroArea === area,
-              );
-              if (!items.length) return null;
-              const totals = macroTotals(activeMonth, area);
-              return (
-                <section
-                  className={`budget-group budget-group--${MACRO_META[area].color}`}
-                  key={area}
-                >
-                  <header>
+            <p>Ogni scelta del mese è qui.</p>
+          </div>
+
+          {AREAS.map((area, index) => {
+            const items = activeMonth.items.filter(
+              (item) => item.macroArea === area,
+            );
+            const totals = macroTotals(activeMonth, area);
+            const meta = MACRO_META[area];
+            return (
+              <section
+                className={`budget-group unified-budget-group budget-group--${meta.color}`}
+                key={area}
+              >
+                <header>
+                  <div className="budget-group__title">
+                    <span className="area-index">0{index + 1}</span>
+                    <span className="area-dot" aria-hidden="true" />
                     <div>
-                      <span className="area-dot" aria-hidden="true" />
-                      <h3>{MACRO_META[area].label}</h3>
+                      <h3>{meta.label}</h3>
+                      <small>
+                        {items.length} {items.length === 1 ? "voce" : "voci"}
+                      </small>
                     </div>
+                  </div>
+                  <div className="budget-group__tools">
                     <p>
                       <strong>{formatMoney(totals.remaining)}</strong>
-                      <small>su {formatMoney(totals.planned)} rimasti</small>
+                      <small>
+                        {formatMoney(totals.spent)} spesi su {formatMoney(totals.planned)}
+                      </small>
                     </p>
-                  </header>
+                    {area !== "DONATION" && (
+                      <button
+                        className="round-add round-add--compact"
+                        type="button"
+                        onClick={() =>
+                          onModal({ kind: "ITEM", macroArea: area })
+                        }
+                        aria-label={`Aggiungi una voce in ${meta.label}`}
+                      >
+                        +
+                      </button>
+                    )}
+                  </div>
+                </header>
+
+                {items.length ? (
                   <div className="budget-group__items">
                     {items.map((item) => {
                       const itemPlanned = plannedAmount(activeMonth, item);
@@ -530,29 +536,42 @@ function MonthScreen({
                       } as CSSProperties;
                       return (
                         <article
-                          className={`budget-row ${
+                          className={`budget-row unified-budget-row ${
                             remaining < 0 ? "is-overspent" : ""
                           }`}
                           key={item.id}
                           style={style}
                         >
-                          <button
-                            className="budget-row__main"
-                            type="button"
-                            onClick={() => onModal({ kind: "EXPENSE", item })}
-                            aria-label={`Registra una spesa in ${item.name}`}
-                          >
-                            <span>
+                          <div className="unified-budget-row__main">
+                            <div className="unified-budget-row__copy">
                               <strong>{item.name}</strong>
                               <small>
-                                {formatMoney(itemSpent)} spesi ·{" "}
-                                {remaining >= 0
-                                  ? `${formatMoney(remaining)} restano`
-                                  : `${formatMoney(Math.abs(remaining))} oltre`}
+                                {formatMoney(itemPlanned)} pianificati · {formatMoney(itemSpent)} spesi
                               </small>
-                            </span>
-                            <b aria-hidden="true">+</b>
-                          </button>
+                            </div>
+                            <div className="unified-budget-row__remaining">
+                              <span>{remaining >= 0 ? "Restano" : "Oltre"}</span>
+                              <strong>{formatMoney(Math.abs(remaining))}</strong>
+                            </div>
+                            <div className="unified-budget-row__actions">
+                              {area !== "DONATION" && (
+                                <button
+                                  className="row-action row-action--edit"
+                                  type="button"
+                                  onClick={() => onModal({ kind: "ITEM", item })}
+                                >
+                                  Modifica
+                                </button>
+                              )}
+                              <button
+                                className="row-action row-action--expense"
+                                type="button"
+                                onClick={() => onModal({ kind: "EXPENSE", item })}
+                              >
+                                + Spesa
+                              </button>
+                            </div>
+                          </div>
                           <div className="remaining-track" aria-hidden="true">
                             <span />
                           </div>
@@ -560,20 +579,112 @@ function MonthScreen({
                       );
                     })}
                   </div>
-                </section>
-              );
-            })}
+                ) : area === "DONATION" ? (
+                  <p className="budget-group__empty">
+                    Scegli una percentuale dal pannello Dono per attivare questa area.
+                  </p>
+                ) : (
+                  <button
+                    className="budget-group__empty budget-group__empty--action"
+                    type="button"
+                    onClick={() => onModal({ kind: "ITEM", macroArea: area })}
+                  >
+                    + Aggiungi la prima voce in {meta.label}
+                  </button>
+                )}
+              </section>
+            );
+          })}
+        </main>
+
+        <aside className="month-control-rail">
+          <section className="control-card income-card">
+            <div className="control-card__header">
+              <div>
+                <span className="eyebrow">ENTRATE</span>
+                <h2>{formatMoney(income)}</h2>
+              </div>
+              <button
+                className="round-add round-add--compact"
+                type="button"
+                onClick={() => onModal({ kind: "INCOME" })}
+                aria-label="Aggiungi entrata"
+              >
+                +
+              </button>
+            </div>
+            {activeMonth.expectedIncomes.length ? (
+              <div className="control-list">
+                {activeMonth.expectedIncomes.map((entry) => (
+                  <button
+                    type="button"
+                    key={entry.id}
+                    onClick={() => onModal({ kind: "INCOME", income: entry })}
+                  >
+                    <span>
+                      <strong>{entry.description || "Entrata prevista"}</strong>
+                      <small>{entry.expectedOn}</small>
+                    </span>
+                    <b>{formatMoney(entry.amount)}</b>
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <button
+                className="control-card__empty"
+                type="button"
+                onClick={() => onModal({ kind: "INCOME" })}
+              >
+                + Inserisci la prima entrata
+              </button>
+            )}
           </section>
 
-          <aside className="recent-panel">
-            <div className="section-heading section-heading--compact">
+          <section className="control-card donation-control-card">
+            <div className="control-card__header">
+              <div>
+                <span className="eyebrow">DONO</span>
+                <h2>{basisPoints / 100}%</h2>
+              </div>
+              <strong>
+                {formatMoney(
+                  donation ? plannedAmount(activeMonth, donation) : 0,
+                )}
+              </strong>
+            </div>
+            <input
+              aria-label="Percentuale destinata al Dono"
+              className="donation-range"
+              type="range"
+              min="0"
+              max="1000"
+              step="100"
+              value={basisPoints}
+              onChange={(event) =>
+                dispatch({
+                  type: "SET_DONATION",
+                  monthId: activeMonth.id,
+                  basisPoints: Number(event.target.value),
+                })
+              }
+            />
+            <div className="range-scale">
+              <span>0%</span>
+              <span>5%</span>
+              <span>10%</span>
+            </div>
+            <p>Facoltativo, valido solo per questo mese.</p>
+          </section>
+
+          <section className="control-card recent-control-card">
+            <div className="control-card__header">
               <div>
                 <span className="eyebrow">ULTIME SPESE</span>
-                <h2>La vita reale.</h2>
+                <h2>Attività recente</h2>
               </div>
             </div>
             {recent.length ? (
-              <div className="recent-list">
+              <div className="recent-list control-list">
                 {recent.map(({ item, expense }) => (
                   <button
                     type="button"
@@ -585,8 +696,7 @@ function MonthScreen({
                     <span>
                       <strong>{expense.description || item.name}</strong>
                       <small>
-                        {item.name} ·{" "}
-                        {new Intl.DateTimeFormat("it-IT").format(
+                        {item.name} · {new Intl.DateTimeFormat("it-IT").format(
                           new Date(`${expense.occurredOn}T12:00:00`),
                         )}
                       </small>
@@ -598,190 +708,12 @@ function MonthScreen({
             ) : (
               <p className="quiet-copy">Nessuna spesa registrata.</p>
             )}
-          </aside>
-        </div>
-      )}
-    </div>
-  );
-}
-
-function PlanScreen({ onModal }: { onModal: (modal: ModalState) => void }) {
-  const { activeMonth, dispatch } = useBudgetStore();
-  if (!activeMonth) return null;
-
-  const income = incomeTotal(activeMonth);
-  const unassigned = unassignedTotal(activeMonth);
-  const donation = activeMonth.items.find(
-    (item) => item.systemKey === "DONATION",
-  );
-  const basisPoints =
-    donation?.plannedRule.kind === "PERCENTAGE"
-      ? donation.plannedRule.basisPoints
-      : 0;
-
-  return (
-    <div className="screen-flow">
-      <section className="plan-intro">
-        <div>
-          <span className="eyebrow">ZERO-BASED, SENZA AUTOMATISMI</span>
-          <h2>
-            Hai <em>{formatMoney(income)}</em> da organizzare.
-          </h2>
-          <p>
-            Ogni voce nasce da una tua decisione. Budget Ape mostra soltanto
-            cosa resta e dove stai superando il piano.
-          </p>
-        </div>
-        <div className={`unassigned-card ${unassigned < 0 ? "is-warning" : ""}`}>
-          <span>{unassigned >= 0 ? "ANCORA DA DECIDERE" : "DA CORREGGERE"}</span>
-          <strong>{formatMoney(Math.abs(unassigned))}</strong>
-          <small>
-            {unassigned >= 0
-              ? "Entrate meno importi pianificati"
-              : "Il piano supera le entrate previste"}
-          </small>
-        </div>
-      </section>
-
-      <div className="plan-grid">
-        <section className="paper-panel">
-          <div className="section-heading">
-            <div>
-              <span className="eyebrow">01 · ENTRATE</span>
-              <h2>Quanto avrai a disposizione?</h2>
-            </div>
-            <button
-              className="round-add"
-              type="button"
-              onClick={() => onModal({ kind: "INCOME" })}
-              aria-label="Aggiungi entrata"
-            >
-              +
-            </button>
-          </div>
-          {activeMonth.expectedIncomes.length ? (
-            <div className="editable-list">
-              {activeMonth.expectedIncomes.map((entry) => (
-                <button
-                  type="button"
-                  key={entry.id}
-                  onClick={() => onModal({ kind: "INCOME", income: entry })}
-                >
-                  <span>
-                    <strong>{entry.description || "Entrata prevista"}</strong>
-                    <small>{entry.expectedOn}</small>
-                  </span>
-                  <b>{formatMoney(entry.amount)}</b>
-                </button>
-              ))}
-            </div>
-          ) : (
-            <p className="quiet-copy">Nessuna entrata inserita.</p>
-          )}
-        </section>
-
-        <section className="paper-panel donation-panel">
-          <div className="section-heading">
-            <div>
-              <span className="eyebrow">02 · DONO</span>
-              <h2>Vuoi destinare qualcosa?</h2>
-            </div>
-          </div>
-          <div className="donation-value">
-            <strong>{basisPoints / 100}%</strong>
-            <span>{formatMoney(donation ? plannedAmount(activeMonth, donation) : 0)}</span>
-          </div>
-          <input
-            aria-label="Percentuale destinata al Dono"
-            className="donation-range"
-            type="range"
-            min="0"
-            max="1000"
-            step="100"
-            value={basisPoints}
-            onChange={(event) =>
-              dispatch({
-                type: "SET_DONATION",
-                monthId: activeMonth.id,
-                basisPoints: Number(event.target.value),
-              })
-            }
-          />
-          <div className="range-scale">
-            <span>0%</span>
-            <span>5%</span>
-            <span>10%</span>
-          </div>
-          <p>Facoltativo. La scelta vale soltanto per questo mese.</p>
-        </section>
-
-        {PLAN_AREAS.map((area, index) => {
-          const items = activeMonth.items.filter(
-            (item) => item.macroArea === area,
-          );
-          const totals = macroTotals(activeMonth, area);
-          return (
-            <section
-              className={`paper-panel plan-area plan-area--${MACRO_META[area].color}`}
-              key={area}
-            >
-              <div className="section-heading">
-                <div>
-                  <span className="eyebrow">0{index + 3} · {MACRO_META[area].label.toUpperCase()}</span>
-                  <h2>
-                    {area === "ESSENTIALS"
-                      ? "Cosa tiene in piedi la tua vita?"
-                      : area === "FUN"
-                        ? "A cosa vuoi lasciare spazio?"
-                        : "Per cosa prepari il terreno?"}
-                  </h2>
-                </div>
-                <button
-                  className="round-add"
-                  type="button"
-                  onClick={() =>
-                    onModal({ kind: "ITEM", macroArea: area })
-                  }
-                  aria-label={`Aggiungi in ${MACRO_META[area].label}`}
-                >
-                  +
-                </button>
-              </div>
-              {items.length ? (
-                <div className="editable-list">
-                  {items.map((item) => (
-                    <button
-                      type="button"
-                      key={item.id}
-                      onClick={() => onModal({ kind: "ITEM", item })}
-                    >
-                      <span>
-                        <strong>{item.name}</strong>
-                        <small>
-                          {formatMoney(spentAmount(item))} già spesi
-                        </small>
-                      </span>
-                      <b>{formatMoney(plannedAmount(activeMonth, item))}</b>
-                    </button>
-                  ))}
-                </div>
-              ) : (
-                <p className="quiet-copy">
-                  Nessuna voce. Parti da ciò che conosci già.
-                </p>
-              )}
-              <footer>
-                <span>Totale area</span>
-                <strong>{formatMoney(totals.planned)}</strong>
-              </footer>
-            </section>
-          );
-        })}
+          </section>
+        </aside>
       </div>
     </div>
   );
 }
-
 function PatrimonyCard({
   item,
   side,
@@ -1243,7 +1175,7 @@ function AppModal({
           </Field>
           <Field label="Macroarea">
             <select name="macroArea" defaultValue={initialArea}>
-              {PLAN_AREAS.map((area) => (
+              {EDITABLE_AREAS.map((area) => (
                 <option value={area} key={area}>
                   {MACRO_META[area].label}
                 </option>
@@ -1554,7 +1486,7 @@ export default function App() {
 
   const createFirstMonth = () => {
     dispatch({ type: "CREATE_MONTH", yearMonth: currentYearMonth() });
-    setView("PLAN");
+    setView("MONTH");
     setNotice("Il primo mese è pronto. Inizia dalle entrate.");
   };
 
@@ -1581,13 +1513,7 @@ export default function App() {
           onNewMonth={() => setModal({ kind: "NEW_MONTH" })}
         />
         <div className="app-content">
-          {view === "MONTH" && (
-            <MonthScreen
-              onPlan={() => setView("PLAN")}
-              onModal={setModal}
-            />
-          )}
-          {view === "PLAN" && <PlanScreen onModal={setModal} />}
+          {view === "MONTH" && <MonthScreen onModal={setModal} />}
           {view === "PATRIMONY" && (
             <PatrimonyScreen onModal={setModal} />
           )}
