@@ -3,11 +3,13 @@ import {
   balance,
   createEmptyState,
   incomeTotal,
+  macroPlannedShare,
   macroTotals,
   parseMoney,
   patrimonyTotals,
   plannedAmount,
   remainingAmount,
+  spendableTotal,
 } from "./domain";
 import type { BudgetMonth, PatrimonyItem } from "./types";
 
@@ -78,6 +80,22 @@ describe("regole del mese", () => {
       spent: 12_550,
       remaining: 47_450,
     });
+  });
+
+  it("calcola il preventivato sullo spendibile al netto del Dono", () => {
+    const current = month();
+    current.expectedIncomes[0].amount = 165_000;
+    current.items[0].plannedRule = {
+      kind: "PERCENTAGE",
+      basisPoints: 200,
+    };
+    current.items[1].plannedRule = { kind: "FIXED", amount: 120_000 };
+
+    expect(spendableTotal(current)).toBe(161_700);
+    expect(macroPlannedShare(current, "ESSENTIALS")).toBeCloseTo(
+      74.2115,
+      4,
+    );
   });
 });
 

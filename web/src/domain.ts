@@ -132,6 +132,11 @@ export function unassignedTotal(month: BudgetMonth): number {
   return incomeTotal(month) - plannedTotal(month);
 }
 
+export function spendableTotal(month: BudgetMonth): number {
+  const donation = month.items.find((item) => item.systemKey === "DONATION");
+  return incomeTotal(month) - (donation ? plannedAmount(month, donation) : 0);
+}
+
 export function macroTotals(month: BudgetMonth, macroArea: MacroArea) {
   const items = month.items.filter((item) => item.macroArea === macroArea);
   const planned = items.reduce(
@@ -140,6 +145,15 @@ export function macroTotals(month: BudgetMonth, macroArea: MacroArea) {
   );
   const spent = items.reduce((sum, item) => sum + spentAmount(item), 0);
   return { planned, spent, remaining: planned - spent };
+}
+
+export function macroPlannedShare(
+  month: BudgetMonth,
+  macroArea: Exclude<MacroArea, "DONATION">,
+): number | null {
+  const spendable = spendableTotal(month);
+  if (spendable <= 0) return null;
+  return (macroTotals(month, macroArea).planned / spendable) * 100;
 }
 
 export function balance(item: PatrimonyItem): number {
