@@ -2668,3 +2668,115 @@ strong {
     grid-column: 1;
   }
 }
+
+/* Collapsible macroareas and spendable share */
+.budget-group__toggle {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border: 0;
+  padding: 3px 0;
+  background: transparent;
+  color: var(--ink);
+  text-align: left;
+}
+
+.budget-group__toggle .budget-group__title {
+  min-width: 0;
+}
+
+.budget-group__title > span {
+  min-width: 0;
+  display: grid;
+  gap: 1px;
+}
+
+.category-title {
+  overflow: hidden;
+  font-size: 15px;
+  font-weight: 750;
+  letter-spacing: -0.025em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.category-chevron {
+  width: 14px;
+  flex: 0 0 auto;
+  color: var(--area);
+  font-family: Georgia, serif;
+  font-size: 19px;
+  font-weight: 800;
+  line-height: 1;
+  text-align: center;
+}
+
+.category-only-action {
+  min-height: 29px;
+  flex: 0 0 auto;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 4px 8px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 8px;
+  font-weight: 850;
+}
+
+.category-only-action:hover,
+.category-only-action:focus-visible {
+  border-color: color-mix(in srgb, var(--area) 38%, var(--line));
+  color: var(--area);
+}
+
+.budget-share {
+  justify-self: end;
+  margin-top: 3px;
+  border-radius: 999px;
+  padding: 3px 7px;
+  background: color-mix(in srgb, var(--area) 11%, transparent);
+  color: var(--area);
+  font-size: 8px;
+  font-weight: 900;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.unified-budget-group.is-collapsed > header {
+  border-bottom: 0;
+}
+
+@media (max-width: 640px) {
+  .budget-group__toggle {
+    gap: 6px;
+  }
+
+  .budget-group__tools {
+    gap: 5px;
+  }
+
+  .budget-share {
+    padding-inline: 5px;
+    font-size: 7px;
+  }
+
+  .category-only-action {
+    min-height: 28px;
+    padding-inline: 7px;
+  }
+}
+
+@media (max-width: 380px) {
+  .category-chevron {
+    width: 10px;
+  }
+
+  .budget-group__tools > p strong {
+    font-size: 12px;
+  }
+
+  .category-only-action {
+    padding-inline: 6px;
+  }
+}

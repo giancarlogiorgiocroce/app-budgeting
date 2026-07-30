@@ -13,6 +13,7 @@ import {
   incomeTotal,
   isAppState,
   MACRO_META,
+  macroPlannedShare,
   macroTotals,
   moneyInput,
   monthLabel,
@@ -52,6 +53,14 @@ const EDITABLE_AREAS: Exclude<MacroArea, "DONATION">[] = [
   "FUN",
   "FUTURE",
 ];
+
+function formatPercentage(value: number | null): string {
+  if (value === null) return "—";
+  return `${new Intl.NumberFormat("it-IT", {
+    maximumFractionDigits: 1,
+  }).format(value)}%`;
+}
+
 function sessionSummary(state: AppState) {
   const months = state.months.length;
   const expenses = state.months.reduce(
@@ -416,7 +425,28 @@ function Navigation({
 
 function MonthScreen({ onModal }: { onModal: (modal: ModalState) => void }) {
   const { activeMonth, dispatch } = useBudgetStore();
+  const [collapsedAreas, setCollapsedAreas] = useState<Set<MacroArea>>(
+    () => new Set(),
+  );
+
+  useEffect(() => {
+    setCollapsedAreas(new Set());
+  }, [activeMonth?.id]);
+
   if (!activeMonth) return null;
+
+  const toggleArea = (area: MacroArea) => {
+    setCollapsedAreas((current) => {
+      const next = new Set(current);
+      if (next.has(area)) next.delete(area);
+      else next.add(area);
+      return next;
+    });
+  };
+
+  const showOnlyArea = (area: MacroArea) => {
+    setCollapsedAreas(new Set(AREAS.filter((candidate) => candidate !== area)));
+  };
 
   const income = incomeTotal(activeMonth);
   const planned = plannedTotal(activeMonth);
@@ -480,29 +510,61 @@ function MonthScreen({ onModal }: { onModal: (modal: ModalState) => void }) {
             );
             const totals = macroTotals(activeMonth, area);
             const meta = MACRO_META[area];
+            const isCollapsed = collapsedAreas.has(area);
+            const plannedShare =
+              area === "DONATION"
+                ? null
+                : macroPlannedShare(activeMonth, area);
             return (
               <section
-                className={`budget-group unified-budget-group budget-group--${meta.color}`}
+                className={`budget-group unified-budget-group budget-group--${meta.color} ${
+                  isCollapsed ? "is-collapsed" : ""
+                }`}
                 key={area}
               >
                 <header>
-                  <div className="budget-group__title">
+                  <button
+                    className="budget-group__toggle"
+                    type="button"
+                    onClick={() => toggleArea(area)}
+                    aria-expanded={!isCollapsed}
+                    aria-label={`${isCollapsed ? "Apri" : "Chiudi"} ${meta.label}`}
+                  >
+                    <span className="category-chevron" aria-hidden="true">
+                      {isCollapsed ? "›" : "⌄"}
+                    </span>
                     <span className="area-index">0{index + 1}</span>
                     <span className="area-dot" aria-hidden="true" />
-                    <div>
-                      <h3>{meta.label}</h3>
-                      <small>
-                        {items.length} {items.length === 1 ? "voce" : "voci"}
-                      </small>
-                    </div>
-                  </div>
+                    <span className="budget-group__title">
+                      <span>
+                        <span className="category-title">{meta.label}</span>
+                        <small>
+                          {items.length} {items.length === 1 ? "voce" : "voci"}
+                        </small>
+                      </span>
+                    </span>
+                  </button>
                   <div className="budget-group__tools">
                     <p>
                       <strong>{formatMoney(totals.remaining)}</strong>
                       <small>
-                        {formatMoney(totals.spent)} spesi su {formatMoney(totals.planned)}
+                        {formatMoney(totals.spent)} spesi su{" "}
+                        {formatMoney(totals.planned)}
                       </small>
+                      {area !== "DONATION" && (
+                        <span className="budget-share">
+                          {formatPercentage(plannedShare)} dello spendibile
+                        </span>
+                      )}
                     </p>
+                    <button
+                      className="category-only-action"
+                      type="button"
+                      onClick={() => showOnlyArea(area)}
+                      aria-label={`Mostra solo ${meta.label}`}
+                    >
+                      Solo
+                    </button>
                     {area !== "DONATION" && (
                       <button
                         className="round-add round-add--compact"
@@ -518,80 +580,93 @@ function MonthScreen({ onModal }: { onModal: (modal: ModalState) => void }) {
                   </div>
                 </header>
 
-                {items.length ? (
-                  <div className="budget-group__items">
-                    {items.map((item) => {
-                      const itemPlanned = plannedAmount(activeMonth, item);
-                      const itemSpent = spentAmount(item);
-                      const remaining = remainingAmount(activeMonth, item);
-                      const percentage =
-                        itemPlanned === 0
-                          ? 0
-                          : Math.max(
-                              0,
-                              Math.min(100, (remaining / itemPlanned) * 100),
-                            );
-                      const style = {
-                        "--progress": `${percentage}%`,
-                      } as CSSProperties;
-                      return (
-                        <article
-                          className={`budget-row unified-budget-row ${
-                            remaining < 0 ? "is-overspent" : ""
-                          }`}
-                          key={item.id}
-                          style={style}
-                        >
-                          <div className="unified-budget-row__main">
-                            <div className="unified-budget-row__copy">
-                              <strong>{item.name}</strong>
-                              <small>
-                                {formatMoney(itemPlanned)} pianificati · {formatMoney(itemSpent)} spesi
-                              </small>
-                            </div>
-                            <div className="unified-budget-row__remaining">
-                              <span>{remaining >= 0 ? "Restano" : "Oltre"}</span>
-                              <strong>{formatMoney(Math.abs(remaining))}</strong>
-                            </div>
-                            <div className="unified-budget-row__actions">
-                              {area !== "DONATION" && (
+                {!isCollapsed &&
+                  (items.length ? (
+                    <div className="budget-group__items">
+                      {items.map((item) => {
+                        const itemPlanned = plannedAmount(activeMonth, item);
+                        const itemSpent = spentAmount(item);
+                        const remaining = remainingAmount(activeMonth, item);
+                        const percentage =
+                          itemPlanned === 0
+                            ? 0
+                            : Math.max(
+                                0,
+                                Math.min(100, (remaining / itemPlanned) * 100),
+                              );
+                        const style = {
+                          "--progress": `${percentage}%`,
+                        } as CSSProperties;
+                        return (
+                          <article
+                            className={`budget-row unified-budget-row ${
+                              remaining < 0 ? "is-overspent" : ""
+                            }`}
+                            key={item.id}
+                            style={style}
+                          >
+                            <div className="unified-budget-row__main">
+                              <div className="unified-budget-row__copy">
+                                <strong>{item.name}</strong>
+                                <small>
+                                  {formatMoney(itemPlanned)} pianificati ·{" "}
+                                  {formatMoney(itemSpent)} spesi
+                                </small>
+                              </div>
+                              <div className="unified-budget-row__remaining">
+                                <span>
+                                  {remaining >= 0 ? "Restano" : "Oltre"}
+                                </span>
+                                <strong>
+                                  {formatMoney(Math.abs(remaining))}
+                                </strong>
+                              </div>
+                              <div className="unified-budget-row__actions">
+                                {area !== "DONATION" && (
+                                  <button
+                                    className="row-action row-action--edit"
+                                    type="button"
+                                    onClick={() =>
+                                      onModal({ kind: "ITEM", item })
+                                    }
+                                  >
+                                    Modifica
+                                  </button>
+                                )}
                                 <button
-                                  className="row-action row-action--edit"
+                                  className="row-action row-action--expense"
                                   type="button"
-                                  onClick={() => onModal({ kind: "ITEM", item })}
+                                  onClick={() =>
+                                    onModal({ kind: "EXPENSE", item })
+                                  }
                                 >
-                                  Modifica
+                                  + Spesa
                                 </button>
-                              )}
-                              <button
-                                className="row-action row-action--expense"
-                                type="button"
-                                onClick={() => onModal({ kind: "EXPENSE", item })}
-                              >
-                                + Spesa
-                              </button>
+                              </div>
                             </div>
-                          </div>
-                          <div className="remaining-track" aria-hidden="true">
-                            <span />
-                          </div>
-                        </article>
-                      );
-                    })}
-                  </div>
-                ) : area === "DONATION" ? (
-                  <p className="budget-group__empty">
-                    Scegli una percentuale dal pannello Dono per attivare questa area.
-                  </p>
-                ) : (
-                  <button
-                    className="budget-group__empty budget-group__empty--action"
-                    type="button"
-                    onClick={() => onModal({ kind: "ITEM", macroArea: area })}
-                  >
-                    + Aggiungi la prima voce in {meta.label}
-                  </button>
-                )}
+                            <div className="remaining-track" aria-hidden="true">
+                              <span />
+                            </div>
+                          </article>
+                        );
+                      })}
+                    </div>
+                  ) : area === "DONATION" ? (
+                    <p className="budget-group__empty">
+                      Scegli una percentuale dal pannello Dono per attivare
+                      questa area.
+                    </p>
+                  ) : (
+                    <button
+                      className="budget-group__empty budget-group__empty--action"
+                      type="button"
+                      onClick={() =>
+                        onModal({ kind: "ITEM", macroArea: area })
+                      }
+                    >
+                      + Aggiungi la prima voce in {meta.label}
+                    </button>
+                  ))}
               </section>
             );
           })}
